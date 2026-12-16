@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Octet — From logic gates to assembly.</title>
+  <meta name="description" content="Octet is a modern, interactive desktop simulator built in Godot 4.6 for learning digital logic, 8-bit FLISP computer architecture, and assembly programming." />
+
+  <!-- Google Fonts: Space Grotesk (Headings), Inter (Body), JetBrains Mono (Code & Telemetry) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Space Grotesk"', 'sans-serif'],
+            sans: ['"Inter"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            mint: '#3FE0A5',
+            steel: '#5E9BFF',
+            amber: '#F0C674',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* ==========================================================================
+       DESIGN TOKENS & THEME VARIABLES
+       ========================================================================== */
+    :root {
+      --bg-base: #0B0E14;
+      --bg-surface: #111621;
+      --bg-elevated: #171D2B;
+      --bg-nav: rgba(11, 14, 20, 0.82);
+      --border-hairline: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.26);
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --text-muted: #64748B;
+      --dot-color: rgba(148, 163, 184, 0.13);
+      --accent-mint: #3FE0A5;
+      --accent-steel: #5E9BFF;
+      --accent-amber: #F0C674;
+      --glow-steel: rgba(94, 155, 255, 0.14);
+      --glow-mint: rgba(63, 224, 165, 0.08);
+    }
+
+    [data-theme="light"] {
+      --bg-base: #F8FAFC;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #F1F5F9;
+      --bg-nav: rgba(248, 250, 252, 0.86);
+      --border-hairline: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.20);
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+      --dot-color: rgba(15, 23, 42, 0.09);
+      --accent-mint: #10B981;
+      --accent-steel: #2563EB;
+      --accent-amber: #D97706;
+      --glow-steel: rgba(37, 99, 235, 0.08);
+      --glow-mint: rgba(16, 185, 129, 0.06);
+    }
+
+    body {
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    /* Architectural 24px dot-grid canvas */
+    .bg-dot-grid {
+      background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Workbench always stays authentic dark obsidian */
+    .workbench-canvas {
+      background-color: #0D1119;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+
+    .surface-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      transition: border-color 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+    }
+
+    .surface-card-hover:hover {
+      border-color: rgba(94, 155, 255, 0.4);
+    }
+
+    .surface-elevated {
+      background-color: var(--bg-elevated);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Ambient hero glow */
+    .hero-glow {
+      background:
+        radial-gradient(60% 50% at 50% 45%, var(--glow-steel) 0%, transparent 70%),
+        radial-gradient(40% 40% at 65% 55%, var(--glow-mint) 0%, transparent 70%);
+    }
+
+    /* SVG wire & signal transitions */
+    .wire-path {
+      transition: stroke 0.18s ease, filter 0.18s ease;
+    }
+    .wire-active {
+      stroke: #3FE0A5;
+      filter: drop-shadow(0 0 4px rgba(63, 224, 165, 0.45));
+    }
+    .wire-inactive {
+      stroke: #475569;
+    }
+
+    /* Interactive 7-segment display styling */
+    .seg-off {
+      fill: #1E2638;
+      transition: fill 0.15s ease, filter 0.15s ease;
+    }
+    .seg-mint {
+      fill: #3FE0A5;
+      filter: drop-shadow(0 0 5px rgba(63, 224, 165, 0.55));
+      transition: fill 0.15s ease, filter 0.15s ease;
+    }
+    .seg-steel {
+      fill: #5E9BFF;
+      filter: drop-shadow(0 0 5px rgba(94, 155, 255, 0.55));
+      transition: fill 0.15s ease, filter 0.15s ease;
+    }
+
+    /* Subtle custom scrollbar for code & tables */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.2);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="selection:bg-steel/30 selection:text-white">
+
+  <!-- ========================================================================
+       1. STICKY NAVIGATION BAR
+       ======================================================================== -->
+  <header class="sticky top-0 z-50 border-b backdrop-blur-md transition-colors" style="background-color: var(--bg-nav); border-color: var(--border-hairline);">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+      <!-- Left: Logo + Brand + Dev Badge -->
+      <div class="flex items-center gap-6">
+        <a href="#top" class="flex items-center gap-2.5 group focus:outline-none">
+          <!-- Octet Geometric Octagon Ring SVG -->
+          <svg class="h-7 w-7 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <polygon points="10.5,3 21.5,3 29,10.5 29,21.5 21.5,29 10.5,29 3,21.5 3,10.5"
+                     stroke="#5E9BFF" stroke-width="2.75" fill="rgba(94,155,255,0.08)" />
+            <polygon points="12.5,8.5 19.5,8.5 23.5,12.5 23.5,19.5 19.5,23.5 12.5,23.5 8.5,19.5 8.5,12.5"
+                     stroke="currentColor" stroke-width="1.5" opacity="0.85" />
+          </svg>
+          <span class="font-display text-lg font-bold tracking-tight">Octet</span>
+          <span class="hidden sm:inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium"
+                style="border-color: var(--border-hairline); color: var(--text-secondary); background-color: var(--bg-elevated);">
+            v0.1 · Dev
+          </span>
+        </a>
+
+        <!-- Center/Left Nav Links -->
+        <nav class="hidden md:flex items-center gap-5 text-sm font-medium" style="color: var(--text-secondary);">
+          <a href="#workspaces" class="hover:text-steel transition-colors">Workspaces</a>
+          <a href="#peripherals" class="hover:text-steel transition-colors">Peripherals</a>
+          <a href="#verification" class="hover:text-steel transition-colors">Verification</a>
+          <a href="#architecture" class="hover:text-steel transition-colors">Architecture</a>
+          <a href="#features" class="hover:text-steel transition-colors">Features</a>
+        </nav>
+      </div>
+
+      <!-- Right: Theme Toggle, GitHub, Download -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="theme-toggle" type="button" aria-label="Toggle light or dark theme"
+                class="flex h-9 w-9 items-center justify-center rounded-lg border transition-colors hover:border-steel/50"
+                style="border-color: var(--border-hairline); background-color: var(--bg-surface); color: var(--text-secondary);">
+          <!-- Sun Icon (shown in dark mode) -->
+          <svg id="icon-sun" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <!-- Moon Icon (shown in light mode) -->
+          <svg id="icon-moon" class="hidden h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+
+        <a href="https://github.com/SufianT/Octet" target="_blank" rel="noopener noreferrer"
+           class="hidden sm:inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors hover:border-steel/50"
+           style="border-color: var(--border-hairline); background-color: var(--bg-surface); color: var(--text-primary);">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+
+        <a href="#download"
+           class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-steel px-3.5 text-sm font-semibold text-slate-950 transition-all hover:bg-[#75ABFF] active:scale-[0.98]">
+          <span>Download</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ======================================================================
+         2. HERO SECTION & 3. INTERACTIVE LIVE WORKBENCH PREVIEW
+         ====================================================================== -->
+    <section class="relative bg-dot-grid pt-14 pb-20 sm:pt-20 sm:pb-28 overflow-hidden">
+      <div class="pointer-events-none absolute inset-0 hero-glow"></div>
+
+      <div class="relative mx-auto max-w-6xl px-4 sm:px-6">
+        <!-- Editorial Hero Header -->
+        <div class="mx-auto max-w-3xl text-center">
+          <div class="mb-5 inline-flex items-center gap-2 rounded-lg border px-3 py-1 font-mono text-xs tracking-wider"
+               style="border-color: var(--border-hairline); background-color: var(--bg-surface); color: var(--text-secondary);">
+            <span class="h-1.5 w-1.5 rounded-full bg-mint"></span>
+            DIGITAL LOGIC · 8-BIT FLISP · ASSEMBLY LAB
+          </div>
+
+          <h1 class="font-display text-4xl font-bold tracking-tight sm:text-6xl lg:text-[64px] leading-[1.06]">
+            From logic gates<br class="hidden sm:inline" />
+            <span class="bg-gradient-to-r from-[#5E9BFF] via-[#7BB3FF] to-[#3FE0A5] bg-clip-text text-transparent">to assembly.</span>
+          </h1>
+
+          <p class="mx-auto mt-6 max-w-2xl text-base leading-relaxed sm:text-lg" style="color: var(--text-secondary);">
+            Octet is a modern, interactive desktop simulator that makes digital logic, computer architecture, and assembly programming easier to understand through real-time visualizations and hands-on experimentation.
+          </p>
+
+          <!-- Action Buttons -->
+          <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <a href="#download"
+               class="inline-flex items-center gap-2 rounded-lg bg-steel px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-steel/15 transition-all hover:bg-[#75ABFF] active:scale-[0.98]">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              Download for Windows
+            </a>
+            <a href="https://github.com/SufianT/Octet" target="_blank" rel="noopener noreferrer"
+               class="inline-flex items-center gap-2 rounded-lg border px-5 py-3 text-sm font-semibold transition-all hover:border-steel/50"
+               style="border-color: var(--border-strong); background-color: var(--bg-surface); color: var(--text-primary);">
+              View on GitHub
+              <svg class="h-4 w-4 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M7 17L17 7M7 7h10v10"></path>
+              </svg>
+            </a>
+          </div>
+
+          <p class="mt-5 font-mono text-xs" style="color: var(--text-muted);">
+            Native desktop app · Built with Godot 4.6 &amp; typed GDScript · Independent project (unaffiliated with Chalmers or GMV)
+          </p>
+        </div>
+
+        <!-- ==================================================================
+             INTERACTIVE LIVE WORKBENCH PREVIEW (Authentic Octet Desktop Frame)
+             ================================================================== -->
+        <div class="mt-12 sm:mt-16">
+          <div class="mx-auto max-w-5xl overflow-hidden rounded-xl border border-slate-700/60 bg-[#0D1119] text-slate-100 shadow-2xl shadow-black/50">
+            <!-- Authentic Octet Top Header Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#111621] px-4 py-2.5">
+              <!-- Left: Octet App Icon + Document Title -->
+              <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2">
+                  <svg class="h-5 w-5" viewBox="0 0 32 32" fill="none">
+                    <polygon points="10.5,3 21.5,3 29,10.5 29,21.5 21.5,29 10.5,29 3,21.5 3,10.5" stroke="#5E9BFF" stroke-width="3" />
+                  </svg>
+                  <span class="font-display text-sm font-bold text-white">Octet</span>
+                </div>
+                <span class="h-4 w-px bg-slate-800"></span>
+                <div class="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-300 bg-slate-800/50 border border-slate-700/50">
+                  <span id="wb-doc-title">Full adder</span>
+                  <svg class="h-3.5 w-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+                </div>
+              </div>
+
+              <!-- Center: 3 Clickable Workspace Tabs -->
+              <div class="flex items-center gap-1 rounded-lg bg-[#0B0E14] p-1 border border-slate-800/80" role="tablist" aria-label="Octet Workspaces">
+                <button type="button" role="tab" aria-selected="true" data-tab="circuit"
+                        class="wb-tab flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all bg-[#1E2B45] text-[#5E9BFF] border border-[#5E9BFF]/30">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h4m6 0h4M9 7v10l6-5-6-5z"/></svg>
+                  Circuit
+                </button>
+                <button type="button" role="tab" aria-selected="false" data-tab="processor"
+                        class="wb-tab flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+                  Processor
+                </button>
+                <button type="button" role="tab" aria-selected="false" data-tab="assembly"
+                        class="wb-tab flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent">
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  Assembly
+                </button>
+              </div>
+
+              <!-- Right: Interactive Hint -->
+              <div class="hidden lg:flex items-center gap-1.5 font-mono text-[11px] text-slate-400">
+                <span class="h-1.5 w-1.5 rounded-full bg-mint animate-pulse"></span>
+                <span>Interactive demo</span>
+              </div>
+            </div>
+
+            <!-- ==============================================================
+                 TAB 1: CIRCUIT (Interactive Full Adder)
+                 ============================================================== -->
+            <div id="panel-circuit" class="wb-panel workbench-canvas p-4 sm:p-6">
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <!-- Left: Interactive Full Adder SVG Canvas -->
+                <div class="lg:col-span-8 flex flex-col">
+                  <div class="mb-2 flex items-center justify-between text-xs text-slate-400">
+                    <span class="font-mono text-[11px] text-slate-400">Click switches <strong class="text-slate-200">A</strong>, <strong class="text-slate-200">B</strong>, <strong class="text-slate-200">Cin</strong> or any truth table row</span>
+                    <span class="rounded bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-mint border border-slate-700/60" id="adder-eq">1 + 1 + 0 = 10₂</span>
+                  </div>
+
+                  <div class="w-full overflow-x-auto rounded-lg border border-slate-800/80 bg-[#0B0E14]/70 p-2">
+                    <svg id="full-adder-svg" viewBox="0 0 640 340" class="w-full h-auto min-w-[480px] select-none" aria-label="Interactive Full Adder Circuit">
+                      <!-- WIRES -->
+                      <!-- A to XOR1(top) and AND1(top) -->
+                      <path id="w-a-xor1" d="M 96 76 L 136 76 L 136 66 L 178 66" fill="none" stroke-width="2.5" class="wire-path" />
+                      <path id="w-a-and1" d="M 118 76 L 118 256 L 178 256" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- B to XOR1(bot) and AND1(bot) -->
+                      <path id="w-b-xor1" d="M 96 276 L 136 276 L 136 94 L 178 94" fill="none" stroke-width="2.5" class="wire-path" />
+                      <path id="w-b-and1" d="M 96 276 L 178 276" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- XOR1 out to XOR2(top) and AND2(top) -->
+                      <path id="w-xor1-xor2" d="M 254 80 L 310 80 L 310 66 L 348 66" fill="none" stroke-width="2.5" class="wire-path" />
+                      <path id="w-xor1-and2" d="M 288 80 L 288 186 L 348 186" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- Cin to XOR2(bot) and AND2(bot) -->
+                      <path id="w-cin-xor2" d="M 244 166 L 310 166 L 310 94 L 348 94" fill="none" stroke-width="2.5" class="wire-path" />
+                      <path id="w-cin-and2" d="M 244 166 L 310 166 L 310 214 L 348 214" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- XOR2 out to Sum LED -->
+                      <path id="w-sum" d="M 424 80 L 566 80" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- AND2 out to OR(top) -->
+                      <path id="w-and2-or" d="M 424 200 L 456 200 L 456 232 L 478 232" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- AND1 out to OR(bot) -->
+                      <path id="w-and1-or" d="M 254 266 L 456 266 L 456 260 L 478 260" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- OR out to Cout LED -->
+                      <path id="w-cout" d="M 548 246 L 566 246" fill="none" stroke-width="2.5" class="wire-path" />
+
+                      <!-- SWITCH A (Clickable) -->
+                      <g id="sw-A" class="cursor-pointer" role="button" tabindex="0" aria-label="Toggle input A">
+                        <text x="58" y="48" text-anchor="middle" fill="#E2E8F0" font-family="Inter" font-size="13" font-weight="600">A</text>
+                        <rect x="22" y="58" width="74" height="36" rx="8" fill="#141A26" stroke="#334155" stroke-width="1.5" />
+                        <rect id="sw-A-track" x="32" y="68" width="32" height="16" rx="8" fill="#3FE0A5" />
+                        <circle id="sw-A-knob" cx="56" cy="76" r="6" fill="#0B0E14" />
+                        <text id="sw-A-val" x="78" y="81" text-anchor="middle" fill="#F1F5F9" font-family="JetBrains Mono" font-size="13" font-weight="600">1</text>
+                      </g>
+
+                      <!-- SWITCH Cin (Clickable) -->
+                      <g id="sw-Cin" class="cursor-pointer" role="button" tabindex="0" aria-label="Toggle input Cin">
+                        <text x="206" y="138" text-anchor="middle" fill="#E2E8F0" font-family="Inter" font-size="13" font-weight="600">Cin</text>
+                        <rect x="170" y="148" width="74" height="36" rx="8" fill="#141A26" stroke="#334155" stroke-width="1.5" />
+                        <rect id="sw-Cin-track" x="180" y="158" width="32" height="16" rx="8" fill="#334155" />
+                        <circle id="sw-Cin-knob" cx="188" cy="166" r="6" fill="#CBD5E1" />
+                        <text id="sw-Cin-val" x="226" y="171" text-anchor="middle" fill="#F1F5F9" font-family="JetBrains Mono" font-size="13" font-weight="600">0</text>
+                      </g>
+
+                      <!-- SWITCH B (Clickable) -->
+                      <g id="sw-B" class="cursor-pointer" role="button" tabindex="0" aria-label="Toggle input B">
+                        <text x="58" y="248" text-anchor="middle" fill="#E2E8F0" font-family="Inter" font-size="13" font-weight="600">B</text>
+                        <rect x="22" y="258" width="74" height="36" rx="8" fill="#141A26" stroke="#334155" stroke-width="1.5" />
+                        <rect id="sw-B-track" x="32" y="268" width="32" height="16" rx="8" fill="#3FE0A5" />
+                        <circle id="sw-B-knob" cx="56" cy="276" r="6" fill="#0B0E14" />
+                        <text id="sw-B-val" x="78" y="281" text-anchor="middle" fill="#F1F5F9" font-family="JetBrains Mono" font-size="13" font-weight="600">1</text>
+                      </g>
+
+                      <!-- GATES -->
+                      <!-- XOR 1 -->
+                      <g>
+                        <rect x="178" y="50" width="76" height="60" rx="10" fill="#141A26" stroke="#64748B" stroke-width="1.75" />
+                        <text x="216" y="85" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="15" font-weight="700">XOR</text>
+                      </g>
+                      <!-- XOR 2 -->
+                      <g>
+                        <rect x="348" y="50" width="76" height="60" rx="10" fill="#141A26" stroke="#64748B" stroke-width="1.75" />
+                        <text x="386" y="85" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="15" font-weight="700">XOR</text>
+                      </g>
+                      <!-- AND 2 -->
+                      <g>
+                        <path d="M 348 170 L 392 170 A 30 30 0 0 1 392 230 L 348 230 Z" fill="#141A26" stroke="#64748B" stroke-width="1.75" />
+                        <text x="383" y="205" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="14" font-weight="700">AND</text>
+                      </g>
+                      <!-- AND 1 -->
+                      <g>
+                        <path d="M 178 236 L 222 236 A 30 30 0 0 1 222 296 L 178 296 Z" fill="#141A26" stroke="#64748B" stroke-width="1.75" />
+                        <text x="213" y="271" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="14" font-weight="700">AND</text>
+                      </g>
+                      <!-- OR Gate -->
+                      <g>
+                        <rect x="478" y="216" width="70" height="60" rx="10" fill="#141A26" stroke="#64748B" stroke-width="1.75" />
+                        <text x="513" y="251" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="15" font-weight="700">OR</text>
+                      </g>
+
+                      <!-- OUTPUT LED: SUM -->
+                      <g>
+                        <text x="582" y="56" text-anchor="middle" fill="#E2E8F0" font-family="Inter" font-size="13" font-weight="600">Sum</text>
+                        <circle id="led-sum" cx="582" cy="80" r="12" fill="#475569" stroke="#94A3B8" stroke-width="1.5" />
+                        <text id="val-sum" x="582" y="110" text-anchor="middle" fill="#F1F5F9" font-family="JetBrains Mono" font-size="13" font-weight="600">0</text>
+                      </g>
+
+                      <!-- OUTPUT LED: COUT -->
+                      <g>
+                        <text x="582" y="222" text-anchor="middle" fill="#E2E8F0" font-family="Inter" font-size="13" font-weight="600">Cout</text>
+                        <circle id="led-cout" cx="582" cy="246" r="12" fill="#3FE0A5" stroke="#3FE0A5" stroke-width="1.5" />
+                        <text id="val-cout" x="582" y="276" text-anchor="middle" fill="#F1F5F9" font-family="JetBrains Mono" font-size="13" font-weight="600">1</text>
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+
+                <!-- Right: Board Truth Table Card -->
+                <div class="lg:col-span-4 rounded-xl border border-slate-700/70 bg-[#131823] p-4 shadow-lg">
+                  <div class="flex items-center justify-between mb-3">
+                    <h3 class="font-display text-sm font-semibold text-white">Board truth table</h3>
+                    <div class="flex items-center gap-1">
+                      <button id="tt-prev" type="button" aria-label="Previous truth table row"
+                              class="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-xs text-slate-300 hover:border-steel hover:text-white">↑</button>
+                      <button id="tt-next" type="button" aria-label="Next truth table row"
+                              class="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-xs text-slate-300 hover:border-steel hover:text-white">↓</button>
+                    </div>
+                  </div>
+                  <div class="overflow-hidden rounded-lg border border-slate-800">
+                    <table class="w-full text-center font-mono text-xs tabular-nums">
+                      <thead class="bg-[#0E131D] text-slate-400 border-b border-slate-800">
+                        <tr>
+                          <th class="py-1.5 font-medium">A</th>
+                          <th class="py-1.5 font-medium">B</th>
+                          <th class="py-1.5 font-medium border-r border-slate-800">Cin</th>
+                          <th class="py-1.5 font-medium">Sum</th>
+                          <th class="py-1.5 font-medium">Cout</th>
+                        </tr>
+                      </thead>
+                      <tbody id="truth-table-body" class="divide-y divide-slate-800/60">
+                        <!-- Populated by JS -->
+                      </tbody>
+                    </table>
+                  </div>
+                  <p class="mt-2.5 text-[11px] text-slate-400">Click any row or use ↑ and ↓ to inspect carry propagation.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==============================================================
+                 TAB 2: PROCESSOR (Interactive Datapath & Reversible Debugger)
+                 ============================================================== -->
+            <div id="panel-processor" class="wb-panel hidden workbench-canvas p-4 sm:p-6">
+              <div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                <div class="flex items-center gap-3 font-mono text-xs">
+                  <span class="rounded border border-slate-700 bg-[#141A26] px-2.5 py-1 text-slate-300">Datapath</span>
+                  <span id="proc-step-label" class="text-slate-200 font-medium">Step 2 / ADDA #$01</span>
+                </div>
+                <div class="flex items-center gap-1.5 font-mono text-xs">
+                  <span class="text-slate-400 mr-1">Flags</span>
+                  <span id="pflag-I" class="rounded border px-2 py-0.5">I 1</span>
+                  <span id="pflag-N" class="rounded border px-2 py-0.5">N 1</span>
+                  <span id="pflag-Z" class="rounded border px-2 py-0.5">Z 0</span>
+                  <span id="pflag-V" class="rounded border px-2 py-0.5">V 1</span>
+                  <span id="pflag-C" class="rounded border px-2 py-0.5">C 0</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                <!-- Left: Dynamic Datapath SVG -->
+                <div class="lg:col-span-8 rounded-lg border border-slate-800/80 bg-[#0B0E14]/70 p-3">
+                  <div id="proc-diagram-container" class="w-full min-h-[250px] flex items-center justify-center">
+                    <!-- Rendered dynamically by JS for each of the 4 steps -->
+                  </div>
+                </div>
+
+                <!-- Right: Live Inspector Card -->
+                <div class="lg:col-span-4 rounded-xl border border-slate-700/70 bg-[#131823] p-4 shadow-lg min-h-[250px] flex flex-col justify-between">
+                  <div id="proc-inspector">
+                    <!-- Populated by JS -->
+                  </div>
+                  <div class="mt-4 pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                    <span>Reversible history: 512 steps</span>
+                    <span class="text-mint">Deterministic</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Playback Controls -->
+              <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <div class="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-[#131823] p-1">
+                  <button id="proc-back" type="button"
+                          class="flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed">
+                    <span>⏮</span> Back
+                  </button>
+                  <button id="proc-step" type="button"
+                          class="flex items-center gap-1.5 rounded-md bg-[#1E2B45] border border-steel/40 px-3.5 py-1.5 font-mono text-xs font-medium text-steel hover:bg-[#263759] disabled:opacity-35 disabled:cursor-not-allowed">
+                    <span>⏭</span> Step
+                  </button>
+                  <button id="proc-reset" type="button"
+                          class="flex items-center gap-1 rounded-md px-2.5 py-1.5 font-mono text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-200" title="Reset walkthrough">
+                    ↺ Reset
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==============================================================
+                 TAB 3: ASSEMBLY (Interactive FLISP Code Editor & Debugger)
+                 ============================================================== -->
+            <div id="panel-assembly" class="wb-panel hidden workbench-canvas p-4 sm:p-6">
+              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <!-- Left: FLISP Source Editor -->
+                <div class="lg:col-span-8 flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0B0E14]">
+                  <div class="flex items-center justify-between border-b border-slate-800 bg-[#111621] px-3.5 py-2">
+                    <div class="flex items-center gap-2 font-mono text-xs text-slate-200">
+                      <span class="h-2 w-2 rounded-full bg-steel"></span>
+                      <span>overflow.sflisp</span>
+                    </div>
+                    <span class="font-mono text-[11px] text-mint">✓ Assembled (0 errors)</span>
+                  </div>
+                  <div id="asm-code-lines" class="p-3 font-mono text-xs sm:text-[13px] leading-7 select-none overflow-x-auto">
+                    <!-- Populated by JS -->
+                  </div>
+                </div>
+
+                <!-- Right: Step Inspector -->
+                <div class="lg:col-span-4 rounded-xl border border-slate-700/70 bg-[#131823] p-4 flex flex-col justify-between">
+                  <div>
+                    <div class="flex items-center justify-between mb-3">
+                      <h3 id="asm-step-title" class="font-display text-base font-bold text-white">Step 2</h3>
+                      <span class="inline-flex items-center gap-1.5 font-mono text-[11px] text-mint">
+                        <span class="h-1.5 w-1.5 rounded-full bg-mint"></span> Paused
+                      </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400">Just executed</p>
+                    <div id="asm-executed" class="mt-1 font-mono text-sm font-semibold text-white">ADDA #$01</div>
+
+                    <div class="my-3.5 border-t border-slate-800"></div>
+
+                    <p class="text-xs font-semibold text-slate-200 mb-2">What changed</p>
+                    <div id="asm-changes" class="space-y-1.5 font-mono text-xs">
+                      <!-- Populated by JS -->
+                    </div>
+
+                    <p class="text-xs font-semibold text-slate-200 mt-4 mb-2">Flags</p>
+                    <div class="flex items-center gap-1.5 font-mono text-xs">
+                      <span id="aflag-I" class="rounded border px-2 py-0.5">I 1</span>
+                      <span id="aflag-N" class="rounded border px-2 py-0.5">N 1</span>
+                      <span id="aflag-Z" class="rounded border px-2 py-0.5">Z 0</span>
+                      <span id="aflag-V" class="rounded border px-2 py-0.5">V 1</span>
+                      <span id="aflag-C" class="rounded border px-2 py-0.5">C 0</span>
+                    </div>
+
+                    <p id="asm-explain" class="mt-3 text-xs leading-relaxed text-slate-400">
+                      127 + 1 falls outside -128 to 127. The result is -128.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Playback Controls -->
+              <div class="mt-5 flex items-center justify-center">
+                <div class="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-[#131823] p-1">
+                  <button id="asm-back" type="button"
+                          class="flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed">
+                    <span>⏮</span> Back
+                  </button>
+                  <button id="asm-step" type="button"
+                          class="flex items-center gap-1.5 rounded-md bg-[#1E2B45] border border-steel/40 px-3.5 py-1.5 font-mono text-xs font-medium text-steel hover:bg-[#263759] disabled:opacity-35 disabled:cursor-not-allowed">
+                    <span>⏭</span> Step
+                  </button>
+                  <button id="asm-reset" type="button"
+                          class="flex items-center gap-1 rounded-md px-2.5 py-1.5 font-mono text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-200">
+                    ↺ Reset
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         4A. DEEP-DIVE SECTION A: UNIFIED WORKFLOW
+         ====================================================================== -->
+    <section id="workspaces" class="border-t py-20 sm:py-28" style="border-color: var(--border-hairline);">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+          <div class="lg:col-span-6">
+            <p class="font-mono text-xs font-medium tracking-wider text-steel uppercase mb-3">01 · Unified Workflow</p>
+            <h2 class="font-display text-3xl font-bold tracking-tight sm:text-4xl leading-tight">
+              Follow one signal from a gate to a register.
+            </h2>
+          </div>
+          <div class="lg:col-span-6">
+            <p class="text-base leading-relaxed" style="color: var(--text-secondary);">
+              Octet brings three interconnected learning areas into one calm desktop application. Build a combinational circuit, switch to the 8-bit FLISP datapath, or step through assembly source code—and always see <em>why</em> a register, flag, or output changed.
+            </p>
+            <ul class="mt-6 space-y-3 text-sm" style="color: var(--text-primary);">
+              <li class="flex items-start gap-3">
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-mint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong>Circuit builder with live truth tables</strong> — wire gates, trace signals, and inspect local or whole-board tables in real time.</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-mint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong>Visual 8-bit FLISP datapath</strong> — watch ALU arithmetic, signed vs. unsigned branch conditions, indexed addressing, and stack frames.</span>
+              </li>
+              <li class="flex items-start gap-3">
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-mint" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                <span><strong>Integrated two-pass assembler with source mapping</strong> — breakpoints, inline value diffs, Motorola S19 import, and 512-step rewind.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         4B. DEEP-DIVE SECTION B: INTERACTIVE PERIPHERALS (50/50 SPLIT)
+         ====================================================================== -->
+    <section id="peripherals" class="border-t py-20 sm:py-28" style="border-color: var(--border-hairline);">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          <!-- Left: Live Interactive Port $FC / $FB Peripheral Simulator -->
+          <div class="lg:col-span-6">
+            <div class="rounded-xl border border-slate-700/70 bg-[#111621] p-5 sm:p-6 text-slate-100 shadow-xl">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-800">
+                <div class="flex items-center gap-2">
+                  <span class="h-2 w-2 rounded-full bg-mint"></span>
+                  <span class="font-display text-sm font-semibold text-white">Port $FC / $FB Simulator</span>
+                </div>
+                <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span class="text-slate-400">Presets:</span>
+                  <button type="button" data-preset="0xA5" class="preset-btn rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-mint hover:border-mint">$A5</button>
+                  <button type="button" data-preset="0x81" class="preset-btn rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-slate-300 hover:border-steel">$81</button>
+                  <button type="button" data-preset="0x7F" class="preset-btn rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-slate-300 hover:border-steel">$7F</button>
+                  <button type="button" data-preset="0x00" class="preset-btn rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-slate-300 hover:border-steel">$00</button>
+                </div>
+              </div>
+
+              <!-- 8 Clickable Input Switches (FC Input) -->
+              <div class="mt-4">
+                <div class="flex items-center justify-between font-mono text-xs mb-2">
+                  <span class="text-slate-400">FC · Input Switches (click bits)</span>
+                  <span id="port-hex-in" class="text-steel font-semibold">$A5</span>
+                </div>
+                <div id="port-switches" class="grid grid-cols-8 gap-1.5">
+                  <!-- Generated by JS (D7..D0) -->
+                </div>
+              </div>
+
+              <!-- 8 Output LED Bars (FB Output) -->
+              <div class="mt-5">
+                <div class="flex items-center justify-between font-mono text-xs mb-2">
+                  <span class="text-slate-400">FB · Output Lights</span>
+                  <span id="port-bin-out" class="text-mint font-semibold">1010 0101</span>
+                </div>
+                <div id="port-leds" class="grid grid-cols-8 gap-1.5">
+                  <!-- Generated by JS -->
+                </div>
+              </div>
+
+              <!-- Dual Displays: 2-Digit Hexadecimal (Mint) & Raw 7-Segment (Steel Blue) -->
+              <div class="mt-5 grid grid-cols-2 gap-3 pt-4 border-t border-slate-800">
+                <!-- Hexadecimal Display -->
+                <div class="rounded-lg border border-slate-800 bg-[#0B0E14] p-3 text-center">
+                  <div class="flex items-center justify-center gap-2 py-1">
+                    <svg id="hex-digit-hi" viewBox="0 0 60 100" class="h-16 w-10" aria-label="Hex high nibble"></svg>
+                    <svg id="hex-digit-lo" viewBox="0 0 60 100" class="h-16 w-10" aria-label="Hex low nibble"></svg>
+                  </div>
+                  <p class="mt-1.5 font-display text-xs font-semibold text-slate-200">Hexadecimal</p>
+                  <p class="font-mono text-[11px] text-mint">Port $FB</p>
+                </div>
+
+                <!-- Raw Seven-Segment Display -->
+                <div class="rounded-lg border border-slate-800 bg-[#0B0E14] p-3 text-center">
+                  <div class="flex items-center justify-center py-1">
+                    <svg id="raw-7seg" viewBox="0 0 74 100" class="h-16 w-12" aria-label="Raw seven-segment display"></svg>
+                  </div>
+                  <p class="mt-1.5 font-display text-xs font-semibold text-slate-200">Seven-segment</p>
+                  <p class="font-mono text-[11px] text-steel">D0–D6 bars · D7 dot</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Editorial Explanation -->
+          <div class="lg:col-span-6">
+            <p class="font-mono text-xs font-medium tracking-wider text-mint uppercase mb-3">02 · Interactive Peripherals</p>
+            <h2 class="font-display text-3xl font-bold tracking-tight sm:text-4xl leading-tight">
+              Memory-mapped I/O, visible bit by bit.
+            </h2>
+            <p class="mt-4 text-base leading-relaxed" style="color: var(--text-secondary);">
+              One byte can mean two completely different things depending on which port receives it. In Octet, <code class="rounded bg-slate-800/40 px-1.5 py-0.5 font-mono text-xs text-amber">LDA $FC</code> latches the eight input switches into the accumulator, while <code class="rounded bg-slate-800/40 px-1.5 py-0.5 font-mono text-xs text-amber">STA $FB</code> and <code class="rounded bg-slate-800/40 px-1.5 py-0.5 font-mono text-xs text-amber">STA $FC</code> drive output lights, hexadecimal digits, and individual seven-segment bars.
+            </p>
+            <p class="mt-4 text-sm leading-relaxed" style="color: var(--text-secondary);">
+              Every port write and switch state is captured inside the deterministic execution history—so stepping backward restores peripherals alongside registers and RAM.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         5. ENGINEERING RIGOR, VERIFICATION & MODULE ARCHITECTURE
+         ====================================================================== -->
+    <section id="verification" class="border-t bg-dot-grid py-20 sm:py-28" style="border-color: var(--border-hairline);">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="max-w-3xl">
+          <p class="font-mono text-xs font-medium tracking-wider text-steel uppercase mb-3">03 · Tested Against Real Hardware Semantics</p>
+          <h2 class="font-display text-3xl font-bold tracking-tight sm:text-4xl leading-tight">
+            Built like a compiler, verified like a simulator.
+          </h2>
+          <p class="mt-4 text-base leading-relaxed" style="color: var(--text-secondary);">
+            Octet reproduces DigiFlisp behavior through a deterministic typed core, headless Godot test suites, and automated cross-checks against QAflisp 1.3 and recorded trainer checkpoints.
+          </p>
+        </div>
+
+        <!-- 4-Column Telemetry Strip -->
+        <div class="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="surface-card rounded-xl p-5">
+            <div class="font-mono text-3xl font-bold tracking-tight text-mint tabular-nums">262,144</div>
+            <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Automated 8-bit add/sub arithmetic test cases</p>
+          </div>
+          <div class="surface-card rounded-xl p-5">
+            <div class="font-mono text-3xl font-bold tracking-tight text-steel tabular-nums">135</div>
+            <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Supported FLISP instruction encodings (14 branches, 57 indexed)</p>
+          </div>
+          <div class="surface-card rounded-xl p-5">
+            <div class="font-mono text-3xl font-bold tracking-tight tabular-nums" style="color: var(--text-primary);">512</div>
+            <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Step deterministic rewind history (registers, RAM &amp; I/O)</p>
+          </div>
+          <div class="surface-card rounded-xl p-5">
+            <div class="font-mono text-3xl font-bold tracking-tight text-amber tabular-nums">37 + 11</div>
+            <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Recorded DigiFlisp processor &amp; sequential circuit checkpoints</p>
+          </div>
+        </div>
+
+        <!-- Secondary Compact Metric Pills -->
+        <div class="mt-5 flex flex-wrap gap-2 font-mono text-xs">
+          <span class="surface-elevated rounded-md px-3 py-1.5" style="color: var(--text-secondary);"><strong style="color: var(--text-primary);">90,112</strong> accumulator cases</span>
+          <span class="surface-elevated rounded-md px-3 py-1.5" style="color: var(--text-secondary);"><strong style="color: var(--text-primary);">1,920</strong> branch cases</span>
+          <span class="surface-elevated rounded-md px-3 py-1.5" style="color: var(--text-secondary);"><strong style="color: var(--text-primary);">1,024</strong> circuit arithmetic cases</span>
+          <span class="surface-elevated rounded-md px-3 py-1.5" style="color: var(--text-secondary);"><strong style="color: var(--text-primary);">16</strong> QAflisp 1.3 reference images</span>
+          <span class="surface-elevated rounded-md px-3 py-1.5" style="color: var(--text-secondary);"><strong style="color: var(--text-primary);">58</strong> syntax &amp; diagnostic probes</span>
+        </div>
+
+        <!-- Module Boundary Architecture Grid -->
+        <div id="architecture" class="mt-16 pt-12 border-t" style="border-color: var(--border-hairline);">
+          <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+              <p class="font-mono text-xs font-medium tracking-wider text-mint uppercase mb-2">Code Boundaries</p>
+              <h3 class="font-display text-2xl font-bold tracking-tight">Clean separation between simulation and rendering.</h3>
+            </div>
+            <span class="font-mono text-xs" style="color: var(--text-muted);">Godot 4.6 stable · Typed GDScript</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="surface-card surface-card-hover rounded-xl p-5">
+              <div class="font-mono text-sm font-semibold text-steel">core/</div>
+              <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Pure typed CPU &amp; ALU state, deterministic execution, RAM, and port latches with zero UI dependencies.</p>
+            </div>
+            <div class="surface-card surface-card-hover rounded-xl p-5">
+              <div class="font-mono text-sm font-semibold text-steel">assembly/</div>
+              <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Two-pass FLISP assembler, symbol resolution, diagnostics, and line-level source mapping.</p>
+            </div>
+            <div class="surface-card surface-card-hover rounded-xl p-5">
+              <div class="font-mono text-sm font-semibold text-steel">circuits/</div>
+              <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Combinational network evaluator, validated <code class="font-mono">.octet</code> serialization, and bounded undo history.</p>
+            </div>
+            <div class="surface-card surface-card-hover rounded-xl p-5">
+              <div class="font-mono text-sm font-semibold text-steel">session/</div>
+              <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Breakpoints, 512-step execution history snapshots, forward stepping, and deterministic rewind.</p>
+            </div>
+            <div class="surface-card surface-card-hover rounded-xl p-5">
+              <div class="font-mono text-sm font-semibold text-steel">formats/</div>
+              <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Motorola S19 image parsing and strict validation before applying a binary image to RAM.</p>
+            </div>
+            <div class="surface-card surface-card-hover rounded-xl p-5">
+              <div class="font-mono text-sm font-semibold text-steel">ui/ &amp; tests/ &amp; tools/</div>
+              <p class="mt-2 text-xs leading-relaxed" style="color: var(--text-secondary);">Custom drawing primitives, workspaces, headless verification suites, viewport input tests, and QAflisp 1.3 audit harness.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         6. SIX KEY FEATURES BENTO GRID
+         ====================================================================== -->
+    <section id="features" class="border-t py-20 sm:py-28" style="border-color: var(--border-hairline);">
+      <div class="mx-auto max-w-6xl px-4 sm:px-6">
+        <div class="max-w-2xl mb-12">
+          <p class="font-mono text-xs font-medium tracking-wider text-steel uppercase mb-3">04 · Capabilities</p>
+          <h2 class="font-display text-3xl font-bold tracking-tight sm:text-4xl">Every layer of the stack, thoughtfully crafted.</h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <!-- 01 -->
+          <div class="surface-card surface-card-hover rounded-xl p-6">
+            <span class="font-mono text-xs font-semibold text-mint">01</span>
+            <h3 class="mt-2 font-display text-lg font-semibold">Interactive circuit builder</h3>
+            <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary);">Build digital circuits using switches, logic gates, and flip-flops. Connect components, trace signals, and observe live truth tables.</p>
+          </div>
+          <!-- 02 -->
+          <div class="surface-card surface-card-hover rounded-xl p-6">
+            <span class="font-mono text-xs font-semibold text-steel">02</span>
+            <h3 class="mt-2 font-display text-lg font-semibold">Visual processor simulator</h3>
+            <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary);">Explore an eight-bit FLISP processor with visual representations of registers, memory, arithmetic operations, flags, and instruction execution.</p>
+          </div>
+          <!-- 03 -->
+          <div class="surface-card surface-card-hover rounded-xl p-6">
+            <span class="font-mono text-xs font-semibold text-amber">03</span>
+            <h3 class="mt-2 font-display text-lg font-semibold">Integrated assembly editor</h3>
+            <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary);">Write, assemble, and debug FLISP assembly with syntax highlighting, breakpoints, diagnostics, and ORG, EQU, FCB, FCS, RMB directives.</p>
+          </div>
+          <!-- 04 -->
+          <div class="surface-card surface-card-hover rounded-xl p-6">
+            <span class="font-mono text-xs font-semibold text-mint">04</span>
+            <h3 class="mt-2 font-display text-lg font-semibold">Reversible debugging</h3>
+            <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary);">Step forward and backward up to 512 steps through program execution, restoring previous register values, memory contents, and peripheral states.</p>
+          </div>
+          <!-- 05 -->
+          <div class="surface-card surface-card-hover rounded-xl p-6">
+            <span class="font-mono text-xs font-semibold text-steel">05</span>
+            <h3 class="mt-2 font-display text-lg font-semibold">Sequential logic</h3>
+            <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary);">Experiment with D, gated D, T, and JK flip-flops, clock pulses, feedback circuits, and shift registers alongside combinational networks.</p>
+          </div>
+          <!-- 06 -->
+          <div class="surface-card surface-card-hover rounded-xl p-6">
+            <span class="font-mono text-xs font-semibold text-amber">06</span>
+            <h3 class="mt-2 font-display text-lg font-semibold">Interactive peripherals</h3>
+            <p class="mt-2 text-sm leading-relaxed" style="color: var(--text-secondary);">Connect simulated switches, output lights, hexadecimal displays, and seven-segment displays directly to running assembly programs.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         7. DOWNLOAD & RUN FROM SOURCE CTA SECTION
+         ====================================================================== -->
+    <section id="download" class="relative border-t bg-dot-grid py-20 sm:py-28 overflow-hidden" style="border-color: var(--border-hairline);">
+      <div class="pointer-events-none absolute inset-0 hero-glow opacity-75"></div>
+
+      <div class="relative mx-auto max-w-3xl px-4 sm:px-6 text-center">
+        <!-- Octet Emblem -->
+        <div class="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-xl border bg-[#111621] shadow-lg" style="border-color: var(--border-strong);">
+          <svg class="h-8 w-8" viewBox="0 0 32 32" fill="none">
+            <polygon points="10.5,3 21.5,3 29,10.5 29,21.5 21.5,29 10.5,29 3,21.5 3,10.5" stroke="#5E9BFF" stroke-width="2.75" fill="rgba(94,155,255,0.1)" />
+            <polygon points="12.5,8.5 19.5,8.5 23.5,12.5 23.5,19.5 19.5,23.5 12.5,23.5 8.5,19.5 8.5,12.5" stroke="#3FE0A5" stroke-width="1.5" />
+          </svg>
+        </div>
+
+        <h2 class="font-display text-3xl font-bold tracking-tight sm:text-4xl">
+          Try Octet on your own circuit or program.
+        </h2>
+        <p class="mx-auto mt-4 max-w-xl text-base leading-relaxed" style="color: var(--text-secondary);">
+          Native desktop application for Windows, built with portable core code for upcoming Linux and macOS builds.
+        </p>
+
+        <!-- Primary & Secondary CTA -->
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <a href="https://github.com/SufianT/Octet/releases/latest" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-2 rounded-lg bg-steel px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-steel/15 transition-all hover:bg-[#75ABFF] active:scale-[0.98]">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            Download for Windows
+          </a>
+          <a href="https://github.com/SufianT/Octet" target="_blank" rel="noopener noreferrer"
+             class="inline-flex items-center gap-2 rounded-lg border px-5 py-3 text-sm font-semibold transition-all hover:border-steel/50"
+             style="border-color: var(--border-strong); background-color: var(--bg-surface); color: var(--text-primary);">
+            Source on GitHub
+          </a>
+        </div>
+
+        <!-- Run from Source Terminal Snippet -->
+        <div class="mx-auto mt-10 max-w-xl overflow-hidden rounded-xl border border-slate-700/70 bg-[#0D1119] text-left shadow-xl">
+          <div class="flex items-center justify-between border-b border-slate-800 bg-[#111621] px-4 py-2">
+            <span class="font-mono text-[11px] text-slate-400">PowerShell · Godot 4.6 stable</span>
+            <button id="copy-cmd-btn" type="button"
+                    class="rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 font-mono text-[11px] text-slate-300 transition-colors hover:border-steel hover:text-white">
+              Copy
+            </button>
+          </div>
+          <pre id="cmd-snippet" class="overflow-x-auto p-4 font-mono text-xs leading-6 text-slate-200"><code><span class="text-mint">$</span> git clone https://github.com/SufianT/Octet.git
+<span class="text-mint">$</span> ./dev.ps1 preview   <span class="text-slate-500"># launch desktop app</span>
+<span class="text-mint">$</span> ./dev.ps1 check     <span class="text-slate-500"># run offline verification suite</span></code></pre>
+        </div>
+
+        <p class="mt-5 font-mono text-xs leading-relaxed" style="color: var(--text-muted);">
+          Octet is under active development. Unsigned Windows builds may prompt SmartScreen—choose More info → Run anyway.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       8. MINIMAL FOOTER
+       ======================================================================== -->
+  <footer class="border-t py-8" style="border-color: var(--border-hairline);">
+    <div class="mx-auto flex max-w-6xl flex-col sm:flex-row items-center justify-between gap-4 px-4 sm:px-6 text-xs" style="color: var(--text-muted);">
+      <div class="flex items-center gap-2.5">
+        <svg class="h-4 w-4 shrink-0" viewBox="0 0 32 32" fill="none">
+          <polygon points="10.5,3 21.5,3 29,10.5 29,21.5 21.5,29 10.5,29 3,21.5 3,10.5" stroke="#5E9BFF" stroke-width="3" />
+        </svg>
+        <span><strong style="color: var(--text-primary);">Octet</strong> · Created by Sufian Tariq</span>
+      </div>
+      <p class="text-center sm:text-right">
+        Built with Godot 4.6 &amp; typed GDScript · Independent project with no official affiliation with Chalmers University of Technology or GMV.
+      </p>
+    </div>
+  </footer>
+
+  <!-- ========================================================================
+       INTERACTIVE LOGIC (Vanilla JS, Zero Dependencies)
+       ======================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* ----------------------------------------------------------------------
+         1. THEME TOGGLE (Dark Workbench default / Light Drafting Mode)
+         ---------------------------------------------------------------------- */
+      const htmlEl = document.documentElement;
+      const themeBtn = document.getElementById('theme-toggle');
+      const iconSun = document.getElementById('icon-sun');
+      const iconMoon = document.getElementById('icon-moon');
+
+      function applyTheme(theme) {
+        htmlEl.setAttribute('data-theme', theme);
+        if (theme === 'light') {
+          iconSun.classList.add('hidden');
+          iconMoon.classList.remove('hidden');
+        } else {
+          iconSun.classList.remove('hidden');
+          iconMoon.classList.add('hidden');
+        }
+      }
+
+      themeBtn.addEventListener('click', () => {
+        const next = htmlEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+      });
+
+      /* ----------------------------------------------------------------------
+         2. WORKBENCH TAB SWITCHING
+         ---------------------------------------------------------------------- */
+      const wbTabs = document.querySelectorAll('.wb-tab');
+      const wbPanels = document.querySelectorAll('.wb-panel');
+      const wbDocTitle = document.getElementById('wb-doc-title');
+      const tabTitles = {
+        circuit: 'Full adder',
+        processor: 'Signed overflow',
+        assembly: 'overflow.sflisp'
+      };
+
+      wbTabs.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          wbTabs.forEach(t => {
+            const active = t.getAttribute('data-tab') === target;
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.className = active
+              ? 'wb-tab flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all bg-[#1E2B45] text-[#5E9BFF] border border-[#5E9BFF]/30'
+              : 'wb-tab flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all text-slate-400 hover:text-slate-200 border border-transparent';
+          });
+          wbPanels.forEach(p => {
+            p.classList.toggle('hidden', p.id !== 'panel-' + target);
+          });
+          wbDocTitle.textContent = tabTitles[target];
+        });
+      });
+
+      /* ----------------------------------------------------------------------
+         3. TAB 1: INTERACTIVE FULL ADDER CIRCUIT & TRUTH TABLE
+         ---------------------------------------------------------------------- */
+      let adderState = { A: 1, B: 1, Cin: 0 };
+      const ttBody = document.getElementById('truth-table-body');
+
+      function setWire(id, active) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('wire-active', Boolean(active));
+        el.classList.toggle('wire-inactive', !active);
+      }
+
+      function updateSwitchSVG(name, val) {
+        const track = document.getElementById(`sw-${name}-track`);
+        const knob = document.getElementById(`sw-${name}-knob`);
+        const text = document.getElementById(`sw-${name}-val`);
+        const baseX = name === 'Cin' ? 180 : 32;
+        track.setAttribute('fill', val ? '#3FE0A5' : '#334155');
+        knob.setAttribute('cx', val ? baseX + 24 : baseX + 8);
+        knob.setAttribute('fill', val ? '#0B0E14' : '#CBD5E1');
+        text.textContent = val;
+      }
+
+      function renderAdder() {
+        const { A, B, Cin } = adderState;
+        const xor1 = A ^ B;
+        const and1 = A & B;
+        const sum = xor1 ^ Cin;
+        const and2 = xor1 & Cin;
+        const cout = and1 | and2;
+
+        // Switches
+        updateSwitchSVG('A', A);
+        updateSwitchSVG('B', B);
+        updateSwitchSVG('Cin', Cin);
+
+        // Wires
+        setWire('w-a-xor1', A);
+        setWire('w-a-and1', A);
+        setWire('w-b-xor1', B);
+        setWire('w-b-and1', B);
+        setWire('w-xor1-xor2', xor1);
+        setWire('w-xor1-and2', xor1);
+        setWire('w-cin-xor2', Cin);
+        setWire('w-cin-and2', Cin);
+        setWire('w-sum', sum);
+        setWire('w-and2-or', and2);
+        setWire('w-and1-or', and1);
+        setWire('w-cout', cout);
+
+        // LEDs
+        const ledSum = document.getElementById('led-sum');
+        const ledCout = document.getElementById('led-cout');
+        ledSum.setAttribute('fill', sum ? '#3FE0A5' : '#475569');
+        ledSum.setAttribute('stroke', sum ? '#3FE0A5' : '#94A3B8');
+        document.getElementById('val-sum').textContent = sum;
+
+        ledCout.setAttribute('fill', cout ? '#3FE0A5' : '#475569');
+        ledCout.setAttribute('stroke', cout ? '#3FE0A5' : '#94A3B8');
+        document.getElementById('val-cout').textContent = cout;
+
+        // Equation badge
+        document.getElementById('adder-eq').textContent = `${A} + ${B} + ${Cin} = ${cout}${sum}₂`;
+
+        // Truth Table
+        const activeIdx = (A << 2) | (B << 1) | Cin;
+        let rowsHtml = '';
+        for (let i = 0; i < 8; i++) {
+          const rA = (i >> 2) & 1;
+          const rB = (i >> 1) & 1;
+          const rC = i & 1;
+          const rSum = rA ^ rB ^ rC;
+          const rCout = (rA & rB) | ((rA ^ rB) & rC);
+          const isActive = i === activeIdx;
+          rowsHtml += `
+            <tr data-row="${i}" class="cursor-pointer transition-colors ${isActive ? 'bg-[#16362E] text-mint font-semibold' : 'text-slate-300 hover:bg-slate-800/60'}">
+              <td class="py-1.5">${rA}</td>
+              <td class="py-1.5">${rB}</td>
+              <td class="py-1.5 border-r border-slate-800">${rC}</td>
+              <td class="py-1.5">${rSum}</td>
+              <td class="py-1.5">${rCout}</td>
+            </tr>`;
+        }
+        ttBody.innerHTML = rowsHtml;
+      }
+
+      ['A', 'B', 'Cin'].forEach(name => {
+        const el = document.getElementById(`sw-${name}`);
+        const toggle = () => {
+          adderState[name] = adderState[name] ? 0 : 1;
+          renderAdder();
+        };
+        el.addEventListener('click', toggle);
+        el.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
+
+      ttBody.addEventListener('click', e => {
+        const tr = e.target.closest('tr[data-row]');
+        if (!tr) return;
+        const idx = parseInt(tr.getAttribute('data-row'), 10);
+        adderState = { A: (idx >> 2) & 1, B: (idx >> 1) & 1, Cin: idx & 1 };
+        renderAdder();
+      });
+
+      document.getElementById('tt-prev').addEventListener('click', () => {
+        const cur = (adderState.A << 2) | (adderState.B << 1) | adderState.Cin;
+        const next = (cur + 7) % 8;
+        adderState = { A: (next >> 2) & 1, B: (next >> 1) & 1, Cin: next & 1 };
+        renderAdder();
+      });
+
+      document.getElementById('tt-next').addEventListener('click', () => {
+        const cur = (adderState.A << 2) | (adderState.B << 1) | adderState.Cin;
+        const next = (cur + 1) % 8;
+        adderState = { A: (next >> 2) & 1, B: (next >> 1) & 1, Cin: next & 1 };
+        renderAdder();
+      });
+
+      renderAdder();
+
+      /* ----------------------------------------------------------------------
+         4. TAB 2: INTERACTIVE PROCESSOR DATAPATH & REVERSIBLE DEBUGGER
+         ---------------------------------------------------------------------- */
+      const procSteps = [
+        {
+          label: 'Step 1 / LDA #$7F',
+          flags: { I: 1, N: 0, Z: 0, V: 0, C: 0, highlight: [] },
+          svg: `
+            <svg viewBox="0 0 540 220" class="w-full max-w-[520px] h-auto">
+              <rect x="24" y="72" width="136" height="76" rx="10" fill="#141A26" stroke="#475569" stroke-width="1.5"/>
+              <text x="40" y="98" fill="#94A3B8" font-family="Inter" font-size="12" font-weight="600">Immediate</text>
+              <text x="40" y="130" fill="#F0C674" font-family="JetBrains Mono" font-size="24" font-weight="600">$7F</text>
+              <path d="M 160 110 L 222 110" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <rect x="222" y="64" width="106" height="92" rx="12" fill="#182338" stroke="#5E9BFF" stroke-width="2"/>
+              <text x="275" y="106" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="20" font-weight="700">LDA</text>
+              <text x="275" y="130" text-anchor="middle" fill="#5E9BFF" font-family="JetBrains Mono" font-size="12" font-weight="600">LOAD</text>
+              <path d="M 328 110 L 380 110" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <polygon points="380,104 390,110 380,116" fill="#3FE0A5"/>
+              <rect x="392" y="72" width="128" height="76" rx="10" fill="#141A26" stroke="#3FE0A5" stroke-width="1.75"/>
+              <text x="408" y="98" fill="#94A3B8" font-family="Inter" font-size="12" font-weight="600">Accumulator</text>
+              <text x="408" y="130" fill="#3FE0A5" font-family="JetBrains Mono" font-size="24" font-weight="600">$7F</text>
+            </svg>`,
+          inspector: `
+            <h3 class="font-display text-base font-bold text-white">Load immediate</h3>
+            <p class="mt-1 font-mono text-sm text-mint">A ← $7F (127)</p>
+            <p class="mt-2 text-xs leading-relaxed text-slate-400">Loads the maximum positive 8-bit signed integer (+127) into accumulator A.</p>
+            <div class="mt-4 pt-3 border-t border-slate-800">
+              <p class="text-xs font-semibold text-slate-200 mb-1.5">Binary representation</p>
+              <div class="font-mono text-base tracking-widest text-white">
+                <span class="rounded bg-slate-800 px-1 text-slate-300">0</span>111 1111
+              </div>
+              <div class="mt-2 flex justify-between font-mono text-xs text-slate-400"><span>Signed</span><span class="text-slate-200">+127</span></div>
+              <div class="mt-1 flex justify-between font-mono text-xs text-slate-400"><span>Unsigned</span><span class="text-slate-200">127</span></div>
+            </div>`
+        },
+        {
+          label: 'Step 2 / ADDA #$01',
+          flags: { I: 1, N: 1, Z: 0, V: 1, C: 0, highlight: ['V'] },
+          svg: `
+            <svg viewBox="0 0 540 220" class="w-full max-w-[520px] h-auto">
+              <rect x="20" y="26" width="128" height="68" rx="10" fill="#141A26" stroke="#475569" stroke-width="1.5"/>
+              <text x="34" y="49" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Accumulator</text>
+              <text x="34" y="79" fill="#F1F5F9" font-family="JetBrains Mono" font-size="22" font-weight="600">$7F</text>
+              <rect x="20" y="126" width="128" height="68" rx="10" fill="#141A26" stroke="#475569" stroke-width="1.5"/>
+              <text x="34" y="149" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Immediate</text>
+              <text x="34" y="179" fill="#F0C674" font-family="JetBrains Mono" font-size="22" font-weight="600">$01</text>
+              <path d="M 148 60 L 184 60 L 184 88 L 214 88" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <path d="M 148 160 L 184 160 L 184 132 L 214 132" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <polygon points="204,54 316,54 338,76 338,144 316,166 204,166 232,110" fill="#182338" stroke="#5E9BFF" stroke-width="2"/>
+              <text x="282" y="106" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="20" font-weight="700">ALU</text>
+              <text x="282" y="130" text-anchor="middle" fill="#5E9BFF" font-family="JetBrains Mono" font-size="12" font-weight="600">ADD</text>
+              <path d="M 338 110 L 382 110" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <polygon points="382,104 392,110 382,116" fill="#3FE0A5"/>
+              <rect x="394" y="74" width="126" height="72" rx="10" fill="#141A26" stroke="#3FE0A5" stroke-width="1.75"/>
+              <text x="408" y="98" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Result</text>
+              <text x="408" y="130" fill="#3FE0A5" font-family="JetBrains Mono" font-size="24" font-weight="600">$80</text>
+            </svg>`,
+          inspector: `
+            <h3 class="font-display text-base font-bold text-white">Signed overflow</h3>
+            <p class="mt-1 font-mono text-sm text-slate-200">127 + 1 = 128</p>
+            <p class="mt-1.5 text-xs text-slate-400">An 8-bit signed value can only reach 127.</p>
+            <div class="mt-4 pt-3 border-t border-slate-800">
+              <p class="text-xs font-semibold text-slate-200 mb-1.5">Same bits, two readings</p>
+              <div class="font-mono text-base tracking-widest text-white">
+                <span class="rounded bg-steel px-1 text-slate-950 font-bold">1</span>000 0000
+              </div>
+              <div class="mt-2 flex justify-between font-mono text-xs text-slate-400"><span>Signed</span><span class="text-slate-100">-128</span></div>
+              <div class="mt-1 flex justify-between font-mono text-xs text-slate-400"><span>Unsigned</span><span class="text-slate-100">128</span></div>
+              <p class="mt-2 text-[11px] text-steel">Overflow (V) is set. Carry (C) is clear.</p>
+            </div>`
+        },
+        {
+          label: 'Step 3 / BLT $0A',
+          flags: { I: 1, N: 0, Z: 0, V: 1, C: 0, highlight: ['N', 'V'] },
+          svg: `
+            <svg viewBox="0 0 540 220" class="w-full max-w-[520px] h-auto">
+              <rect x="20" y="76" width="112" height="68" rx="10" fill="#141A26" stroke="#475569" stroke-width="1.5"/>
+              <text x="34" y="99" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Branch at</text>
+              <text x="34" y="129" fill="#F1F5F9" font-family="JetBrains Mono" font-size="22" font-weight="600">$06</text>
+              <path d="M 132 110 L 180 110" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <rect x="180" y="64" width="124" height="92" rx="12" fill="#182338" stroke="#5E9BFF" stroke-width="2"/>
+              <text x="242" y="106" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="22" font-weight="700">BLT</text>
+              <text x="242" y="132" text-anchor="middle" fill="#5E9BFF" font-family="JetBrains Mono" font-size="13" font-weight="600">N ≠ V</text>
+              <path d="M 304 92 L 342 92 L 342 56 L 372 56" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <polygon points="372,50 382,56 372,62" fill="#3FE0A5"/>
+              <path d="M 304 128 L 342 128 L 342 164 L 372 164" stroke="#475569" stroke-width="2" fill="none"/>
+              <polygon points="372,158 382,164 372,170" fill="#475569"/>
+              <rect x="384" y="22" width="136" height="68" rx="10" fill="#141A26" stroke="#3FE0A5" stroke-width="1.75"/>
+              <text x="398" y="45" fill="#E2E8F0" font-family="Inter" font-size="11" font-weight="600">Target</text>
+              <text x="398" y="75" fill="#3FE0A5" font-family="JetBrains Mono" font-size="22" font-weight="600">$0A</text>
+              <text x="472" y="73" fill="#3FE0A5" font-family="JetBrains Mono" font-size="11" font-weight="600">NEXT</text>
+              <rect x="384" y="130" width="136" height="68" rx="10" fill="#141A26" stroke="#334155" stroke-width="1.5"/>
+              <text x="398" y="153" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Fall-through</text>
+              <text x="398" y="183" fill="#94A3B8" font-family="JetBrains Mono" font-size="22" font-weight="600">$08</text>
+            </svg>`,
+          inspector: `
+            <h3 class="font-display text-base font-bold text-white">Branch taken</h3>
+            <p class="mt-1 font-mono text-sm text-steel">N = 0 · V = 1</p>
+            <p class="mt-1.5 font-mono text-xs text-slate-300">Signed test -128 &lt; 1 → <span class="text-mint">true</span></p>
+            <div class="mt-4 pt-3 border-t border-slate-800">
+              <p class="text-xs font-semibold text-slate-200">Target address</p>
+              <p class="mt-1 font-mono text-xs text-slate-300">$08 + (2) = <span class="text-mint">$0A</span></p>
+              <p class="mt-2.5 text-[11px] text-slate-400">Next instruction: <span class="font-mono text-mint">$0A SUBA #$81</span></p>
+            </div>`
+        },
+        {
+          label: 'Step 4 / STA $FC',
+          flags: { I: 1, N: 1, Z: 0, V: 0, C: 0, highlight: [] },
+          svg: `
+            <svg viewBox="0 0 540 220" class="w-full max-w-[520px] h-auto">
+              <rect x="20" y="26" width="128" height="68" rx="10" fill="#141A26" stroke="#475569" stroke-width="1.5"/>
+              <text x="34" y="49" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Accumulator</text>
+              <text x="34" y="79" fill="#F1F5F9" font-family="JetBrains Mono" font-size="22" font-weight="600">$A5</text>
+              <rect x="20" y="126" width="128" height="68" rx="10" fill="#141A26" stroke="#475569" stroke-width="1.5"/>
+              <text x="34" y="149" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Address</text>
+              <text x="34" y="179" fill="#F0C674" font-family="JetBrains Mono" font-size="22" font-weight="600">$FC</text>
+              <path d="M 148 60 L 184 60 L 184 88 L 214 88" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <path d="M 148 160 L 184 160 L 184 132 L 214 132" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <polygon points="204,54 316,54 338,76 338,144 316,166 204,166 232,110" fill="#182338" stroke="#5E9BFF" stroke-width="2"/>
+              <text x="282" y="106" text-anchor="middle" fill="#F8FAFC" font-family="Space Grotesk" font-size="20" font-weight="700">STA</text>
+              <text x="282" y="130" text-anchor="middle" fill="#5E9BFF" font-family="JetBrains Mono" font-size="12" font-weight="600">STORE</text>
+              <path d="M 338 110 L 382 110" stroke="#3FE0A5" stroke-width="2.5" fill="none"/>
+              <polygon points="382,104 392,110 382,116" fill="#3FE0A5"/>
+              <rect x="394" y="74" width="126" height="72" rx="10" fill="#141A26" stroke="#3FE0A5" stroke-width="1.75"/>
+              <text x="408" y="98" fill="#94A3B8" font-family="Inter" font-size="11" font-weight="600">Port $FC</text>
+              <text x="408" y="130" fill="#3FE0A5" font-family="JetBrains Mono" font-size="24" font-weight="600">$A5</text>
+            </svg>`,
+          inspector: `
+            <h3 class="font-display text-base font-bold text-white">Display outputs</h3>
+            <p class="mt-1 font-mono text-xs text-slate-400">FB OUT <span class="text-mint">$A5</span> · FC OUT <span class="text-steel">$A5</span></p>
+            <div class="mt-3 grid grid-cols-2 gap-2 text-center">
+              <div class="rounded-lg border border-slate-800 bg-[#0B0E14] p-2">
+                <div class="font-mono text-xl font-bold text-mint tracking-wider">A5</div>
+                <div class="mt-0.5 text-[10px] text-slate-400">Hexadecimal</div>
+              </div>
+              <div class="rounded-lg border border-slate-800 bg-[#0B0E14] p-2">
+                <div class="font-mono text-xl font-bold text-steel">1010 0101</div>
+                <div class="mt-0.5 text-[10px] text-slate-400">7-seg bars + dot</div>
+              </div>
+            </div>
+            <p class="mt-3 text-[11px] leading-relaxed text-slate-400">FB decodes two hex digits. On FC, D0–D6 light the bars and D7 lights the decimal dot.</p>`
+        }
+      ];
+
+      let procIdx = 1; // Start at Step 2 (Signed overflow) matching processor.png
+
+      function styleFlag(el, name, val, isHighlighted) {
+        el.textContent = `${name} ${val}`;
+        el.className = isHighlighted
+          ? 'rounded border border-steel bg-[#1E2B45] px-2 py-0.5 text-white font-semibold'
+          : 'rounded border border-slate-700/80 bg-[#141A26] px-2 py-0.5 text-slate-400';
+      }
+
+      function renderProcessor() {
+        const s = procSteps[procIdx];
+        document.getElementById('proc-step-label').textContent = s.label;
+        document.getElementById('proc-diagram-container').innerHTML = s.svg;
+        document.getElementById('proc-inspector').innerHTML = s.inspector;
+
+        ['I', 'N', 'Z', 'V', 'C'].forEach(f => {
+          styleFlag(document.getElementById(`pflag-${f}`), f, s.flags[f], s.flags.highlight.includes(f));
+        });
+
+        document.getElementById('proc-back').disabled = procIdx === 0;
+        document.getElementById('proc-step').disabled = procIdx === procSteps.length - 1;
+      }
+
+      document.getElementById('proc-back').addEventListener('click', () => {
+        if (procIdx > 0) { procIdx--; renderProcessor(); }
+      });
+      document.getElementById('proc-step').addEventListener('click', () => {
+        if (procIdx < procSteps.length - 1) { procIdx++; renderProcessor(); }
+      });
+      document.getElementById('proc-reset').addEventListener('click', () => {
+        procIdx = 0; renderProcessor();
+      });
+
+      renderProcessor();
+
+      /* ----------------------------------------------------------------------
+         5. TAB 3: INTERACTIVE ASSEMBLY CODE EDITOR & STEP DEBUGGER
+         ---------------------------------------------------------------------- */
+      const asmSource = [
+        { ln: 1, label: '',      op: 'ORG',  arg: '$00' },
+        { ln: 2, label: 'start', op: 'LDA',  arg: '#$7F' },
+        { ln: 3, label: '',      op: 'ADDA', arg: '#$01' },
+        { ln: 4, label: '',      op: 'STA',  arg: '$FB' },
+        { ln: 5, label: '',      op: 'BRA',  arg: 'start' },
+        { ln: 6, label: '',      op: '',     arg: '' },
+        { ln: 7, label: '',      op: 'ORG',  arg: '$FF' },
+        { ln: 8, label: '',      op: 'FCB',  arg: 'start' },
+      ];
+
+      const asmSteps = [
+        {
+          step: 0, nextLine: 2, executed: 'Reset',
+          inlineNote: {},
+          changes: [{ k: 'PC', from: '$FF', to: '$00' }],
+          flags: { I: 1, N: 0, Z: 0, V: 0, C: 0, hl: [] },
+          explain: 'Reset vector at $FF loaded $00 into PC. Ready to execute start.'
+        },
+        {
+          step: 1, nextLine: 3, executed: 'LDA #$7F',
+          inlineNote: { 2: 'A: $00 → $7F' },
+          changes: [{ k: 'A', from: '$00', to: '$7F' }, { k: 'PC', from: '$00', to: '$02' }],
+          flags: { I: 1, N: 0, Z: 0, V: 0, C: 0, hl: [] },
+          explain: 'Loaded immediate $7F (+127 signed) into accumulator A.'
+        },
+        {
+          step: 2, nextLine: 4, executed: 'ADDA #$01',
+          inlineNote: { 3: 'A: $7F → $80' },
+          changes: [{ k: 'A', from: '$7F', to: '$80' }, { k: 'PC', from: '$02', to: '$04' }],
+          flags: { I: 1, N: 1, Z: 0, V: 1, C: 0, hl: ['V'] },
+          explain: '127 + 1 falls outside -128 to 127. The result is -128 ($80).'
+        },
+        {
+          step: 3, nextLine: 5, executed: 'STA $FB',
+          inlineNote: { 4: 'Port $FB: $00 → $80' },
+          changes: [{ k: '$FB', from: '$00', to: '$80' }, { k: 'PC', from: '$04', to: '$06' }],
+          flags: { I: 1, N: 1, Z: 0, V: 1, C: 0, hl: [] },
+          explain: 'Stored accumulator ($80) to memory-mapped output port $FB.'
+        },
+        {
+          step: 4, nextLine: 2, executed: 'BRA start',
+          inlineNote: { 5: 'PC → $00' },
+          changes: [{ k: 'PC', from: '$06', to: '$00' }],
+          flags: { I: 1, N: 1, Z: 0, V: 1, C: 0, hl: [] },
+          explain: 'Unconditional branch jumped back to label start ($00).'
+        }
+      ];
+
+      let asmIdx = 2; // Start at Step 2 matching assembly.png
+
+      function renderAssembly() {
+        const s = asmSteps[asmIdx];
+        const container = document.getElementById('asm-code-lines');
+
+        container.innerHTML = asmSource.map(row => {
+          const isNext = row.ln === s.nextLine;
+          const note = s.inlineNote[row.ln] || '';
+          return `
+            <div class="flex items-center justify-between px-2 rounded ${isNext ? 'bg-[#1B2A47] border-l-2 border-steel' : ''}">
+              <div class="flex items-center">
+                <span class="w-6 text-right mr-3 text-slate-600">${isNext ? '<span class="text-steel">▸</span>' : ''} ${row.ln}</span>
+                <span class="w-14 text-slate-200">${row.label}</span>
+                <span class="w-14 text-steel font-medium">${row.op}</span>
+                <span class="text-amber">${row.arg}</span>
+              </div>
+              <div class="pl-4 text-xs">
+                ${isNext ? '<span class="text-steel font-semibold">NEXT</span>' : ''}
+                ${note ? `<span class="text-mint">${note}</span>` : ''}
+              </div>
+            </div>`;
+        }).join('');
+
+        document.getElementById('asm-step-title').textContent = `Step ${s.step}`;
+        document.getElementById('asm-executed').textContent = s.executed;
+        document.getElementById('asm-explain').textContent = s.explain;
+
+        document.getElementById('asm-changes').innerHTML = s.changes.map(c => `
+          <div class="flex items-center justify-between">
+            <span class="text-slate-300">${c.k}</span>
+            <span><span class="text-slate-400">${c.from}</span> <span class="text-slate-600">→</span> <span class="text-mint font-semibold">${c.to}</span></span>
+          </div>`).join('');
+
+        ['I', 'N', 'Z', 'V', 'C'].forEach(f => {
+          styleFlag(document.getElementById(`aflag-${f}`), f, s.flags[f], s.flags.hl.includes(f));
+        });
+
+        document.getElementById('asm-back').disabled = asmIdx === 0;
+        document.getElementById('asm-step').disabled = asmIdx === asmSteps.length - 1;
+      }
+
+      document.getElementById('asm-back').addEventListener('click', () => {
+        if (asmIdx > 0) { asmIdx--; renderAssembly(); }
+      });
+      document.getElementById('asm-step').addEventListener('click', () => {
+        if (asmIdx < asmSteps.length - 1) { asmIdx++; renderAssembly(); }
+      });
+      document.getElementById('asm-reset').addEventListener('click', () => {
+        asmIdx = 0; renderAssembly();
+      });
+
+      renderAssembly();
+
+      /* ----------------------------------------------------------------------
+         6. LIVE PORT $FC / $FB PERIPHERAL SIMULATOR (Hex + Raw 7-Segment)
+         ---------------------------------------------------------------------- */
+      let portByte = 0xA5; // 1010 0101
+
+      // Standard 7-segment encoding for hex digits 0-F: bit 0=a, 1=b, 2=c, 3=d, 4=e, 5=f, 6=g
+      const HEX_7SEG = [
+        0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07,
+        0x7F, 0x6F, 0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71
+      ];
+
+      function build7SegSVG(mask, colorClass, showDot, dotOn) {
+        const segs = [
+          { bit: 0, d: 'M 14 8 L 46 8 L 41 14 L 19 14 Z' },       // a (top)
+          { bit: 1, d: 'M 48 10 L 52 14 L 52 45 L 48 48 L 43 43 L 43 16 Z' }, // b (top-right)
+          { bit: 2, d: 'M 48 52 L 52 55 L 52 86 L 48 90 L 43 84 L 43 57 Z' }, // c (bot-right)
+          { bit: 3, d: 'M 14 92 L 19 86 L 41 86 L 46 92 Z' },     // d (bottom)
+          { bit: 4, d: 'M 12 52 L 17 57 L 17 84 L 12 90 L 8 86 L 8 55 Z' },   // e (bot-left)
+          { bit: 5, d: 'M 12 10 L 17 16 L 17 43 L 12 48 L 8 45 L 8 14 Z' },   // f (top-left)
+          { bit: 6, d: 'M 14 50 L 18 46 L 42 46 L 46 50 L 42 54 L 18 54 Z' }  // g (middle)
+        ];
+        let html = segs.map(s => {
+          const on = (mask >> s.bit) & 1;
+          return `<path d="${s.d}" class="${on ? colorClass : 'seg-off'}" />`;
+        }).join('');
+        if (showDot) {
+          html += `<circle cx="64" cy="88" r="5" class="${dotOn ? colorClass : 'seg-off'}" />`;
+        }
+        return html;
+      }
+
+      function renderPeripherals() {
+        const hexStr = '$' + portByte.toString(16).toUpperCase().padStart(2, '0');
+        const binStr = portByte.toString(2).padStart(8, '0');
+        document.getElementById('port-hex-in').textContent = hexStr;
+        document.getElementById('port-bin-out').textContent = binStr.slice(0, 4) + ' ' + binStr.slice(4);
+
+        // Switches D7..D0
+        const swContainer = document.getElementById('port-switches');
+        const ledContainer = document.getElementById('port-leds');
+        let swHtml = '';
+        let ledHtml = '';
+
+        for (let bit = 7; bit >= 0; bit--) {
+          const on = (portByte >> bit) & 1;
+          swHtml += `
+            <button type="button" data-bit="${bit}" aria-pressed="${on ? 'true' : 'false'}"
+                    class="port-bit-btn flex flex-col items-center justify-center rounded-lg border py-2 font-mono transition-all ${on ? 'border-steel bg-[#1E2B45] text-white' : 'border-slate-800 bg-[#0B0E14] text-slate-400 hover:border-slate-600'}">
+              <span class="text-[10px] opacity-70">D${bit}</span>
+              <span class="mt-0.5 text-sm font-bold">${on}</span>
+            </button>`;
+          ledHtml += `
+            <div class="flex flex-col items-center">
+              <div class="h-8 w-full rounded-md border transition-all ${on ? 'bg-mint border-mint shadow-[0_0_10px_rgba(63,224,165,0.4)]' : 'bg-[#0B0E14] border-slate-800'}"></div>
+              <span class="mt-1 font-mono text-[10px] ${on ? 'text-mint' : 'text-slate-500'}">${on}</span>
+            </div>`;
+        }
+        swContainer.innerHTML = swHtml;
+        ledContainer.innerHTML = ledHtml;
+
+        // Hexadecimal 2-digit display (Mint)
+        const hiNibble = (portByte >> 4) & 0xF;
+        const loNibble = portByte & 0xF;
+        document.getElementById('hex-digit-hi').innerHTML = build7SegSVG(HEX_7SEG[hiNibble], 'seg-mint', false, false);
+        document.getElementById('hex-digit-lo').innerHTML = build7SegSVG(HEX_7SEG[loNibble], 'seg-mint', false, false);
+
+        // Raw 7-segment display (Steel Blue: D0-D6 = segments a-g, D7 = decimal dot)
+        document.getElementById('raw-7seg').innerHTML = build7SegSVG(portByte & 0x7F, 'seg-steel', true, Boolean(portByte & 0x80));
+      }
+
+      document.getElementById('port-switches').addEventListener('click', e => {
+        const btn = e.target.closest('.port-bit-btn');
+        if (!btn) return;
+        const bit = parseInt(btn.getAttribute('data-bit'), 10);
+        portByte ^= (1 << bit);
+        renderPeripherals();
+      });
+
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          portByte = parseInt(btn.getAttribute('data-preset'), 16);
+          renderPeripherals();
+        });
+      });
+
+      renderPeripherals();
+
+      /* ----------------------------------------------------------------------
+         7. COPY TERMINAL COMMAND BUTTON (iFrame-safe execCommand fallback)
+         ---------------------------------------------------------------------- */
+      const copyBtn = document.getElementById('copy-cmd-btn');
+      copyBtn.addEventListener('click', () => {
+        const text = [
+          'git clone https://github.com/SufianT/Octet.git',
+          './dev.ps1 preview',
+          './dev.ps1 check'
+        ].join('\n');
+
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          copyBtn.textContent = 'Copied!';
+          copyBtn.classList.add('text-mint', 'border-mint');
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy';
+            copyBtn.classList.remove('text-mint', 'border-mint');
+          }, 1800);
+        } catch (err) {
+          copyBtn.textContent = 'Press Ctrl+C';
+        }
+        document.body.removeChild(textarea);
+      });
+    })();
+  </script>
+</body>
+</html>
